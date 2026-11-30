@@ -1,0 +1,36 @@
+name: Lunar 2 drift
+
+# Lunar 2 is in alpha and breaks its API between alphas. Each week, run the suite
+# against the newest Lunar 2 prerelease so a break shows up before a consumer hits it.
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest-alpha:
+    name: Newest Lunar 2 prerelease
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3.x
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, exif, intl, pdo_sqlite
+          coverage: none
+
+      - name: Install the newest Lunar 2 prerelease
+        run: |
+          composer require "lunarphp/core:^2.0@alpha" --no-interaction --no-update
+          composer update --prefer-dist --no-interaction --with-all-dependencies
+          composer show lunarphp/core | grep versions
+
+      - name: Run tests
+        run: vendor/bin/pest --compact
