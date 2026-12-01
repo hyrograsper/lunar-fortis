@@ -11,3 +11,8 @@ parameters:
     checkModelProperties: true
     reportUnmatchedIgnoredErrors: true
     treatPhpDocTypesAsCertain: false
+
+    # Eloquent forwards builder calls to the query builder, which strict-rules
+    # reads as dynamic calls to static methods on every chained query.
+    strictRules:
+        dynamicCallOnStaticMethod: false

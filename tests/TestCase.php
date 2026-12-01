@@ -54,5 +54,7 @@ abstract class TestCase extends Orchestra
         $connection = getenv('DB_CONNECTION');
 
         $app['config']->set('database.default', is_string($connection) && $connection !== '' ? $connection : 'testing');
+        $app['config']->set('fortis', fortisTestConfig());
+        $app['config']->set('cache.default', 'array');
     }
 }

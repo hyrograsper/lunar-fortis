@@ -18,23 +18,43 @@ and Laravel 12/13. The Fortis API itself lives in `hyrograsper/laravel-fortis-cl
   `final readonly`, one public `handle()`, constructor injection, no ambient state);
   drivers, Livewire, controllers, jobs and commands are thin shells that call actions.
 
-## Lunar 2 facts (checked against 2.0.0-beta.2)
-- `Lunar\Core\Managers\PaymentManager` is bound as a plain **singleton** and aliased to
-  `Lunar\Core\Contracts\PaymentManager`, which it does not implement. Type against the
-  manager class or the `Payments` facade.
+## Lunar 2 facts (read in vendor/ at 2.0.0-beta.2)
+- `PaymentManager` (a Laravel `Manager`) is bound as a plain **singleton** and aliased to
+  `Contracts\PaymentManager`, which it does not implement. Type against the manager or the
+  `Payments` facade.
+- The manager caches **one driver instance per name** for the life of the process. `cart()`
+  and `order()` clear each other, but `withData()` and `allowPartialPayment()` carry into the
+  next call. Every driver method clears its state in `finally` (Octane, queue workers).
 - Register payment drivers in **boot**, never register: extending during register resolves
-  the manager before other providers can rebind it, and the drivers vanish in queue
-  workers ("Driver [...] not supported"; fixed in 2.3.1).
-- Payment drivers keep per-call state on a singleton manager's cached instance. Keep that
-  state out of the instance or clear it in `finally`; Octane reuses it across requests.
+  the manager before other providers can rebind it ("Driver [...] not supported"; 2.3.1).
 - `CaptureOrder` and `RefundOrder` call the driver inside a DB transaction holding
-  `lockForUpdate` on the order, so the Fortis HTTP call runs under that lock. A driver
-  exception rolls back everything the driver wrote, including the record of money Fortis
-  already moved: once Fortis confirms, return a result and never throw.
-- `CaptureOrder` refuses an order that already has a successful capture: one capture per
-  order, so a partial capture cannot be followed by another.
-- The transaction observer recomputes the order's payment status; never set it by hand.
+  `lockForUpdate` on the order. A driver exception rolls back everything the driver wrote,
+  including the record of money Fortis already moved: once Fortis confirms, record and
+  return. An unknown outcome returns a failure and dispatches `FortisOutcomeUncertain`.
+- `CaptureOrder` refuses an order that already has a successful capture.
+- A declined capture or refund returns `success: false` and writes **no** transaction
+  (Lunar docs). Refund attempts are counted in the capture's `meta` instead, so each
+  deliberate attempt gets a new `transaction_api_id` and a resend reuses it.
+- The transaction observer recomputes `payment_status` from the ledger: successful
+  captures and refunds by sum, a successful `intent` makes it Authorized, any other row
+  makes it Voided. Never set it by hand. Orders have no `status` column in Lunar 2.
+- Record payment transactions **before** stamping `placed_at` (one notification email).
+- `Order::total` is a plain integer; `Cart::total` is a `Price`. `Currency::decimal_places`
+  is independent of Fortis cents: convert through `FortisAmounts`.
+- `Cart::createOrder()` refreshes and recalculates the cart, reuses the draft order passed
+  as `orderIdToUpdate`, and throws `LunarException` subclasses (`CartException`,
+  `DisallowMultipleCartOrdersException`).
+- Lunar's model docblocks miss `Order::$cart_id` and `Transaction::$captured_at`: use
+  `whereBelongsTo($cart)` and `setAttribute('captured_at', ...)`.
+- Spec 0077 adds `@experimental` intent capabilities (`CreatesPaymentIntents`,
+  `ReconcilesPaymentIntents`, `SyncsPaymentIntents`, `SupportsPaymentHolds`). Not
+  implemented yet; `authorize()` already follows its Placement rule (`reference` in
+  `withData`, places on the cart's draft, idempotent for a placed order).
 - `AbstractPayment::terms()` reads `PaymentTerms` from the driver config (`terms` key).
+
+## Dependencies
+- The client is required as `dev-main@dev` from its GitHub repository (`repositories`
+  in composer.json). Replace it with a tagged release before `v3.1.0-alpha.1`.
 
 ## Carried over from 2.x (each was a production bug or a review finding)
 - Verify every browser-reported payment server-side against the Fortis record: same id,

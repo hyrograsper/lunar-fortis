@@ -14,3 +14,14 @@ arch('classes are final')
     ->expect('Hyrograsper\LunarFortis')
     ->classes()
     ->toBeFinal();
+
+arch('actions are final readonly classes with a handle method')
+    ->expect('Hyrograsper\LunarFortis\Actions')
+    ->classes()
+    ->toBeFinal()
+    ->toBeReadonly()
+    ->toHaveMethod('handle');
+
+arch('the adapter has no user interface dependencies')
+    ->expect('Hyrograsper\LunarFortis')
+    ->not->toUse(['Livewire', 'Filament', 'Inertia']);
