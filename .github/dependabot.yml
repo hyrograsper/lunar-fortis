@@ -11,3 +11,17 @@ updates:
     directory: /
     schedule:
       interval: weekly
+
+  - package-ecosystem: composer
+    directory: /
+    target-branch: 2.x
+    schedule:
+      interval: weekly
+    versioning-strategy: increase-if-necessary
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: 2.x
+    schedule:
+      interval: weekly
