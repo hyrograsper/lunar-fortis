@@ -18,7 +18,7 @@ and Laravel 12/13. The Fortis API itself lives in `hyrograsper/laravel-fortis-cl
   `final readonly`, one public `handle()`, constructor injection, no ambient state);
   drivers, Livewire, controllers, jobs and commands are thin shells that call actions.
 
-## Lunar 2 facts (checked against 2.0.0-alpha.9)
+## Lunar 2 facts (checked against 2.0.0-beta.2)
 - `Lunar\Core\Managers\PaymentManager` is bound as a plain **singleton** and aliased to
   `Lunar\Core\Contracts\PaymentManager`, which it does not implement. Type against the
   manager class or the `Payments` facade.
@@ -27,6 +27,14 @@ and Laravel 12/13. The Fortis API itself lives in `hyrograsper/laravel-fortis-cl
   workers ("Driver [...] not supported"; fixed in 2.3.1).
 - Payment drivers keep per-call state on a singleton manager's cached instance. Keep that
   state out of the instance or clear it in `finally`; Octane reuses it across requests.
+- `CaptureOrder` and `RefundOrder` call the driver inside a DB transaction holding
+  `lockForUpdate` on the order, so the Fortis HTTP call runs under that lock. A driver
+  exception rolls back everything the driver wrote, including the record of money Fortis
+  already moved: once Fortis confirms, return a result and never throw.
+- `CaptureOrder` refuses an order that already has a successful capture: one capture per
+  order, so a partial capture cannot be followed by another.
+- The transaction observer recomputes the order's payment status; never set it by hand.
+- `AbstractPayment::terms()` reads `PaymentTerms` from the driver config (`terms` key).
 
 ## Carried over from 2.x (each was a production bug or a review finding)
 - Verify every browser-reported payment server-side against the Fortis record: same id,

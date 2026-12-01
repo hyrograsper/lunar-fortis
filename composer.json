@@ -21,7 +21,7 @@
         "php": "^8.4",
         "illuminate/contracts": "^12.0 || ^13.0",
         "illuminate/support": "^12.0 || ^13.0",
-        "lunarphp/core": "^2.0.0-alpha.9",
+        "lunarphp/core": "^2.0.0-beta.2",
         "spatie/laravel-package-tools": "^1.92"
     },
     "require-dev": {
@@ -82,6 +82,6 @@
             ]
         }
     },
-    "minimum-stability": "alpha",
+    "minimum-stability": "beta",
     "prefer-stable": true
 }

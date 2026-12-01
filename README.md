@@ -8,7 +8,7 @@ Fortis payments for [Lunar](https://lunarphp.com).
 
 | lunar-fortis | Lunar | Laravel | PHP |
 | --- | --- | --- | --- |
-| 3.x (in development) | 2.x (tested on 2.0.0-alpha.9) | 12, 13 | 8.4+ |
+| 3.x (in development) | 2.x (tested on 2.0.0-beta.2) | 12, 13 | 8.4+ |
 | 2.x | 1.x | 11, 12 | 8.3+ |
 
 ## License

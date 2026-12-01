@@ -1,6 +1,6 @@
 name: Lunar 2 drift
 
-# Lunar 2 is in alpha and breaks its API between alphas. Each week, run the suite
+# Lunar 2 is in beta and may still break its API between prereleases. Each week, run the suite
 # against the newest Lunar 2 prerelease so a break shows up before a consumer hits it.
 
 on:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  newest-alpha:
+  newest-prerelease:
     name: Newest Lunar 2 prerelease
     runs-on: ubuntu-latest
     steps:
@@ -28,7 +28,7 @@ jobs:
 
       - name: Install the newest Lunar 2 prerelease
         run: |
-          composer require "lunarphp/core:^2.0@alpha" --no-interaction --no-update
+          composer require "lunarphp/core:^2.0@beta" --no-interaction --no-update
           composer update --prefer-dist --no-interaction --with-all-dependencies
           composer show lunarphp/core | grep versions
 
