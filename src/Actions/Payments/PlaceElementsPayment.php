@@ -174,11 +174,58 @@ final readonly class PlaceElementsPayment
             return $this->placeOrder($order, 'Payment captured.');
         }
 
-        if ($capture->message !== FortisFailure::UNCERTAIN) {
-            $this->releaseAuthorization($intent);
+        if ($capture->message === FortisFailure::UNCERTAIN) {
+            return $this->refuse($capture->message, $order);
         }
 
-        return $this->refuse($capture->message, $order);
+        return $this->reconcile($order, $intent, $capture->message);
+    }
+
+    /**
+     * A capture failed with a definite answer. Fortis's own record decides what
+     * happened: an earlier capture may have gone through, or the hold is still
+     * open and is released so the customer can pay again.
+     */
+    private function reconcile(Order $order, Transaction $intent, string $message): PaymentAuthorize
+    {
+        $fortis = $this->lookUp($intent->reference);
+
+        if ($fortis?->status() === StatusCode::AuthOnly) {
+            $this->void($intent->reference);
+
+            $fortis = $this->lookUp($intent->reference);
+        }
+
+        if (! $fortis instanceof FortisTransaction || $fortis->id !== $intent->reference) {
+            return $this->refuse($message, $order);
+        }
+
+        if ($fortis->isCaptured()) {
+            return $this->recordEarlierCapture($order, $intent, $fortis);
+        }
+
+        if ($fortis->status() === StatusCode::Voided || $fortis->isDeclined()) {
+            $intent->update(['success' => false, 'status' => $fortis->isDeclined() ? 'declined' : 'voided']);
+        }
+
+        return $this->refuse($message, $order);
+    }
+
+    private function recordEarlierCapture(Order $order, Transaction $intent, FortisTransaction $fortis): PaymentAuthorize
+    {
+        $currency = $this->amounts->settlementCurrency($order);
+
+        if (! $currency instanceof Currency) {
+            return $this->refuse("Fortis does not settle in {$order->currency_code}.", $order);
+        }
+
+        $this->record->handle($order, $currency, $fortis, LedgerType::Capture, $intent);
+
+        if ($fortis->transactionAmount !== $this->amounts->toFortis($order->total, $currency)) {
+            return $this->refuse('Fortis captured an amount that does not match the order total.', $order);
+        }
+
+        return $this->placeOrder($order, 'Payment captured.');
     }
 
     private function recorded(string $reference): ?Transaction
@@ -337,16 +384,7 @@ final readonly class PlaceElementsPayment
         $this->void($fortis->id);
     }
 
-    private function releaseAuthorization(Transaction $intent): void
-    {
-        if (! $this->void($intent->reference)) {
-            return;
-        }
-
-        $intent->update(['success' => false, 'status' => 'voided']);
-    }
-
-    private function void(string $transactionId): bool
+    private function void(string $transactionId): void
     {
         try {
             $this->fortis->voidTransaction($transactionId);
@@ -355,12 +393,10 @@ final readonly class PlaceElementsPayment
                 'transaction_id' => $transactionId,
             ]);
 
-            return false;
+            return;
         }
 
         Log::info('LunarFortis: Voided a refused Fortis hold', ['transaction_id' => $transactionId]);
-
-        return true;
     }
 
     private function placeOrder(Order $order, string $message): PaymentAuthorize

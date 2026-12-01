@@ -427,10 +427,13 @@ it('captures a recorded authorization that was never captured, then places', fun
 
 it('releases the hold when the automatic capture is declined, so the customer can pay again', function (): void {
     $cart = orderableCart();
+    $sale = paidFor($cart);
     $requests = fakeFortis([
-        fortisTransaction('auth-only', paidFor($cart)),
+        fortisTransaction('auth-only', $sale),
         fortisTransaction('capture', ['status_code' => 301, 'verbiage' => 'DECLINED']),
+        fortisTransaction('auth-only', $sale),
         voidResponse(),
+        fortisTransaction('void', $sale),
     ]);
 
     $result = place($cart, AUTH);
@@ -438,7 +441,13 @@ it('releases the hold when the automatic capture is declined, so the customer ca
     expect($result->success)->toBeFalse()
         ->and($result->message)->toBe('DECLINED')
         ->and($result->orderId)->not->toBeNull()
-        ->and(fortisRequestLines($requests)[2])->toBe('PUT /v1/transactions/'.AUTH.'/void')
+        ->and(fortisRequestLines($requests))->toBe([
+            'GET /v1/transactions/'.AUTH,
+            'PATCH /v1/transactions/'.AUTH.'/auth-complete',
+            'GET /v1/transactions/'.AUTH,
+            'PUT /v1/transactions/'.AUTH.'/void',
+            'GET /v1/transactions/'.AUTH,
+        ])
         ->and(ledger())->toBe(['intent:'.AUTH.':failed'])
         ->and(Transaction::query()->sole()->status)->toBe('voided');
 
@@ -447,17 +456,92 @@ it('releases the hold when the automatic capture is declined, so the customer ca
     expect(place($cart, SALE)->success)->toBeTrue();
 });
 
-it('keeps the authorization recorded when the void after a declined capture fails', function (): void {
+it('keeps the authorization while Fortis still holds it after a refused void', function (): void {
     $cart = orderableCart();
+    $sale = paidFor($cart);
     fakeFortis([
-        fortisTransaction('auth-only', paidFor($cart)),
+        fortisTransaction('auth-only', $sale),
         fortisTransaction('capture', ['status_code' => 301]),
+        fortisTransaction('auth-only', $sale),
         fortisError('not-voidable'),
+        fortisTransaction('auth-only', $sale),
     ]);
 
     place($cart, AUTH);
 
     expect(ledger())->toBe(['intent:'.AUTH.':ok']);
+});
+
+it('records a capture that already went through when Fortis rejects the resend', function (): void {
+    $cart = orderableCart();
+    $draft = $cart->createOrder();
+    fortisIntent($draft, ['reference' => AUTH, 'amount' => $draft->total]);
+    $requests = fakeFortis([
+        fortisError('capture-not-auth-only'),
+        fortisTransaction('capture', ['transaction_amount' => $draft->total]),
+    ]);
+
+    $result = place($cart, AUTH);
+
+    expect($result->success)->toBeTrue()
+        ->and($result->message)->toBe('Payment captured.')
+        ->and(fortisRequestLines($requests))->not->toContain('PUT /v1/transactions/'.AUTH.'/void')
+        ->and(ledger())->toBe(['intent:'.AUTH.':ok', 'capture:'.AUTH.':ok'])
+        ->and($draft->refresh()->placed_at)->not->toBeNull();
+});
+
+it('records but does not place an earlier capture for the wrong amount', function (): void {
+    $cart = orderableCart();
+    $draft = $cart->createOrder();
+    fortisIntent($draft, ['reference' => AUTH, 'amount' => $draft->total]);
+    fakeFortis([fortisError('capture-not-auth-only'), fortisTransaction('capture', ['transaction_amount' => 1])]);
+
+    $result = place($cart, AUTH);
+
+    expect($result->success)->toBeFalse()
+        ->and($result->message)->toBe('Fortis captured an amount that does not match the order total.')
+        ->and(ledger())->toBe(['intent:'.AUTH.':ok', 'capture:'.AUTH.':ok'])
+        ->and($draft->refresh()->placed_at)->toBeNull();
+});
+
+it('releases the authorization when Fortis shows it voided or declined', function (int $status, string $recorded): void {
+    $cart = orderableCart();
+    $draft = $cart->createOrder();
+    fortisIntent($draft, ['reference' => AUTH, 'amount' => $draft->total]);
+    $requests = fakeFortis([fortisError('capture-not-auth-only'), fortisTransaction('auth-only', ['status_code' => $status])]);
+
+    expect(place($cart, AUTH)->message)->toBe('Cannot Auth complete a non-auth-only transaction')
+        ->and($requests)->toHaveCount(2)
+        ->and(Transaction::query()->sole())->success->toBeFalsy()->status->toBe($recorded);
+})->with([
+    'voided' => [201, 'voided'],
+    'declined' => [301, 'declined'],
+]);
+
+it('leaves the authorization alone when Fortis cannot say what happened', function (array $steps): void {
+    $cart = orderableCart();
+    $draft = $cart->createOrder();
+    fortisIntent($draft, ['reference' => AUTH, 'amount' => $draft->total]);
+    fakeFortis([fortisError('capture-not-auth-only'), ...$steps]);
+
+    expect(place($cart, AUTH)->success)->toBeFalse()
+        ->and(ledger())->toBe(['intent:'.AUTH.':ok'])
+        ->and(Transaction::query()->sole()->status)->toBe('auth_only');
+})->with([
+    'unreachable' => [[7, 7, 7]],
+    'another transaction' => [[fn (): PromiseInterface => fortisTransaction('auth-only', ['id' => '0000000000000000000000a9', 'status_code' => 201])]],
+    'refunded' => [[fn (): PromiseInterface => fortisTransaction('auth-only', ['status_code' => 111])]],
+]);
+
+it('refuses an earlier capture in a currency Fortis does not settle in', function (): void {
+    $gbp = Currency::factory()->create(['code' => 'GBP', 'default' => false]);
+    $draft = orderableCart()->createOrder();
+    $draft->update(['currency_code' => $gbp->code]);
+    $intent = fortisIntent($draft, ['reference' => AUTH, 'amount' => $draft->total]);
+    fakeFortis([fortisTransaction('capture')]);
+
+    expect(place(Cart::query()->findOrFail($draft->cart_id), AUTH)->message)->toBe('Fortis does not settle in GBP.')
+        ->and($intent->refresh()->success)->toBeTruthy();
 });
 
 it('keeps the authorization and reports an unknown capture without voiding', function (): void {

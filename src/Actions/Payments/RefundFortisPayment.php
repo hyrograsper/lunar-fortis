@@ -20,9 +20,10 @@ use Throwable;
 
 /**
  * Refunds a Fortis capture. Each deliberate attempt gets its own
- * transaction_api_id, counted on the capture, so a resend after an unknown
- * outcome reuses the id and Fortis reports the earlier refund instead of
- * taking a second one.
+ * transaction_api_id, built from the capture's Fortis id and an attempt count
+ * kept on the capture, so a resend after an unknown outcome reuses the id and
+ * Fortis reports the earlier refund instead of taking a second one. The Fortis
+ * id keeps it unique across every store that shares the Fortis location.
  */
 final readonly class RefundFortisPayment
 {
@@ -66,7 +67,7 @@ final readonly class RefundFortisPayment
             $refund = $this->fortis->refundTransaction(
                 $capture->reference,
                 $this->amounts->toFortis($amount, $currency),
-                "lf-rf-{$capture->id}-{$attempt}",
+                "lf-rf-{$capture->reference}-{$attempt}",
             );
         } catch (FortisOutcomeUnknown|InvalidFortisResponse $exception) {
             return new PaymentRefund(false, $this->failure->describe($exception, 'refund', $capture->reference, $order->id));

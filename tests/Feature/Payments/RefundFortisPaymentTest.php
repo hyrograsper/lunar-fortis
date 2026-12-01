@@ -6,6 +6,8 @@ use Hyrograsper\LunarFortis\Actions\Payments\RefundFortisPayment;
 use Hyrograsper\LunarFortis\Events\FortisOutcomeUncertain;
 use Hyrograsper\LunarFortis\Support\FortisFailure;
 use Illuminate\Support\Facades\Event;
+use Lunar\Core\Actions\Orders\RefundOrder;
+use Lunar\Core\DataObjects\RefundRequest;
 use Lunar\Core\Facades\Payments;
 use Lunar\Core\Models\Currency;
 use Lunar\Core\Models\Transaction;
@@ -35,7 +37,7 @@ it('refunds a capture and records the refund', function (): void {
         ->and($requests[0]->data())->toBe([
             'transaction_amount' => 700,
             'location_id' => 'test-location-id',
-            'transaction_api_id' => "lf-rf-{$capture->id}-1",
+            'transaction_api_id' => 'lf-rf-0000000000000000000000a4-1',
         ])
         ->and(Transaction::query()->where('type', 'refund')->sole())
         ->parent_transaction_id->toBe($capture->id)
@@ -60,8 +62,8 @@ it('returns a declined refund without recording it, and gives the next attempt a
         ->and($declined->message)->toBe('NOT ALLOWED')
         ->and($declined->reference)->toBe('0000000000000000000000a3')
         ->and($approved->success)->toBeTrue()
-        ->and($requests[0]['transaction_api_id'])->toBe("lf-rf-{$capture->id}-1")
-        ->and($requests[1]['transaction_api_id'])->toBe("lf-rf-{$capture->id}-2")
+        ->and($requests[0]['transaction_api_id'])->toBe('lf-rf-0000000000000000000000a4-1')
+        ->and($requests[1]['transaction_api_id'])->toBe('lf-rf-0000000000000000000000a4-2')
         ->and(refunds())->toBe(1);
 });
 
@@ -84,7 +86,7 @@ it('keeps the id after an unknown outcome so a resend cannot refund twice', func
     expect($unknown->success)->toBeFalse()
         ->and($unknown->message)->toBe(FortisFailure::UNCERTAIN)
         ->and($resend->success)->toBeTrue()
-        ->and($requests[3]['transaction_api_id'])->toBe("lf-rf-{$capture->id}-1")
+        ->and($requests[3]['transaction_api_id'])->toBe('lf-rf-0000000000000000000000a4-1')
         ->and(refundAttempts($capture))->toBe(1);
 
     Event::assertDispatched(
@@ -119,7 +121,7 @@ it('continues from a corrupt attempt count', function (): void {
 
     Payments::driver('fortis')->refund($capture, 700);
 
-    expect($requests[0]['transaction_api_id'])->toBe("lf-rf-{$capture->id}-1")
+    expect($requests[0]['transaction_api_id'])->toBe('lf-rf-0000000000000000000000a4-1')
         ->and($capture->refresh()->meta['kept'])->toBeTrue();
 });
 
@@ -175,4 +177,17 @@ it('refunds a single cent', function (): void {
 
     expect(Payments::driver('fortis')->refund($capture, 1)->success)->toBeTrue()
         ->and($requests[0]['transaction_amount'])->toBe(1);
+});
+
+it('refunds through Lunar\'s RefundOrder, which keeps the refund transaction', function (): void {
+    $order = usdOrder(['total' => 3000]);
+    $capture = fortisCapture($order);
+    fakeFortis([fortisTransaction('refund-approved')]);
+
+    $result = app(RefundOrder::class)->execute($order, new RefundRequest($capture->id, adjustment: '7.00', notes: 'Goodwill'));
+
+    expect($result->success)->toBeTrue()
+        ->and($result->transaction?->type)->toBe('refund')
+        ->and($result->transaction?->notes)->toBe('Goodwill')
+        ->and($order->refresh()->payment_status)->toBeInstanceOf(PartiallyRefunded::class);
 });
