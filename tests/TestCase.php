@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Http;
 use Orchestra\Testbench\TestCase as Orchestra;
 use Override;
 
+use function Orchestra\Testbench\default_migration_path;
+
 abstract class TestCase extends Orchestra
 {
     use RefreshDatabase;
@@ -38,6 +40,12 @@ abstract class TestCase extends Orchestra
     public function ignorePackageDiscoveriesFrom(): array
     {
         return [];
+    }
+
+    #[Override]
+    protected function defineDatabaseMigrations(): void
+    {
+        $this->app->make('migrator')->path(default_migration_path());
     }
 
     #[Override]
