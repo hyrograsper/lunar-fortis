@@ -19,7 +19,7 @@
     ],
     "require": {
         "php": "^8.4",
-        "hyrograsper/laravel-fortis-client": "dev-main@dev",
+        "hyrograsper/laravel-fortis-client": "^0.1",
         "illuminate/contracts": "^12.0 || ^13.0",
         "illuminate/support": "^12.0 || ^13.0",
         "lunarphp/core": "^2.0.0-beta.2",
@@ -84,10 +84,5 @@
         }
     },
     "minimum-stability": "beta",
-    "prefer-stable": true,
-    "repositories": [{
-        "name": "laravel-fortis-client",
-        "type": "vcs",
-        "url": "https://github.com/hyrograsper/laravel-fortis-client"
-    }]
+    "prefer-stable": true
 }

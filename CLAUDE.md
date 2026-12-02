@@ -53,8 +53,8 @@ and Laravel 12/13. The Fortis API itself lives in `hyrograsper/laravel-fortis-cl
 - `AbstractPayment::terms()` reads `PaymentTerms` from the driver config (`terms` key).
 
 ## Dependencies
-- The client is required as `dev-main@dev` from its GitHub repository (`repositories`
-  in composer.json). Replace it with a tagged release before `v3.1.0-alpha.1`.
+- The client `hyrograsper/laravel-fortis-client` comes from Packagist as `^0.1`. While it
+  is 0.x, a new client minor needs this constraint widened.
 
 ## Carried over from 2.x (each was a production bug or a review finding)
 - Verify every browser-reported payment server-side against the Fortis record: same id,
