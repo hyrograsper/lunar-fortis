@@ -238,7 +238,7 @@ class LunarFortis
             }
 
             if ($statusData['error'] ?? null) {
-                Log::error('LunarFortis: Terminal transaction failed', [
+                Log::warning('LunarFortis: Terminal transaction failed', [
                     'status_code' => $statusCode,
                     'error' => $statusData['error'],
                     'progress' => $statusData['progress'] ?? 0,

@@ -109,6 +109,8 @@ it('reports the terminal failure from a status check on the terminal', function 
 });
 
 it('ends a terminal authorization with the terminal failure instead of throwing or timing out', function () {
+    Log::spy();
+
     Http::fake([
         'api.sandbox.fortis.tech/v1/transactions/cc/auth-only/terminal' => Http::response([
             'type' => 'TransactionProcessing',
@@ -133,4 +135,7 @@ it('ends a terminal authorization with the terminal failure instead of throwing 
     ]);
 
     Http::assertSentCount(2);
+
+    Log::shouldNotHaveReceived('error');
+    Log::shouldHaveReceived('warning')->with('LunarFortis: Terminal transaction failed', Mockery::any())->once();
 });
