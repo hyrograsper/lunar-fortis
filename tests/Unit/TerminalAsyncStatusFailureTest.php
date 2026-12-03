@@ -6,7 +6,7 @@ use Hyrograsper\LunarFortis\Services\FortisHttpService;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
-const FAILED_STATUS_CODE = '7cfdebc3-08ff-4060-b0b7-b8020f0f2b9b';
+const FAILED_STATUS_CODE = '00000000-0000-4000-8000-000000000412';
 
 beforeEach(function () {
     config()->set('lunar-fortis.http.retry.attempts', 1);
@@ -16,7 +16,7 @@ function terminalFailureBody(mixed $error, string $code = FAILED_STATUS_CODE): a
 {
     return [
         'type' => 'Error',
-        'id' => '01158131-0897-4141-b750-9a37c535769d',
+        'id' => '00000000-0000-4000-8000-0000000000e1',
         'statusCode' => 412,
         'title' => 'Precondition Failed',
         'detail' => [
@@ -24,8 +24,8 @@ function terminalFailureBody(mixed $error, string $code = FAILED_STATUS_CODE): a
             'error' => $error,
             'id' => null,
             'progress' => 0,
-            'tte' => 1796164079,
-            'ttl' => 1798755179,
+            'tte' => 1700000000,
+            'ttl' => 1700003600,
             'type' => 'Transaction',
         ],
     ];
@@ -48,7 +48,7 @@ it('returns a terminal failure from a 412 as a status with a readable error', fu
         'error' => $message,
         'id' => null,
         'progress' => 0,
-        'ttl' => 1798755179,
+        'ttl' => 1700003600,
         'type' => 'Transaction',
     ]);
 })->with([
