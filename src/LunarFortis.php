@@ -3,6 +3,7 @@
 namespace Hyrograsper\LunarFortis;
 
 use Exception;
+use Hyrograsper\LunarFortis\Data\TransactionLookup;
 use Hyrograsper\LunarFortis\Enums\StatusCode;
 use Hyrograsper\LunarFortis\Exceptions\TerminalTimedOutException;
 use Hyrograsper\LunarFortis\PaymentTypes\NormalizesIntegerFields;
@@ -116,6 +117,15 @@ class LunarFortis
         } catch (Exception $exception) {
             throw new Exception("Failed to retrieve transaction: {$exception->getMessage()}");
         }
+    }
+
+    /**
+     * Find a transaction by the transaction_api_id we sent with it. A NotFound
+     * result is not proof of no charge while a terminal may still be waiting.
+     */
+    public function findTransactionByApiId(string $transactionApiId): TransactionLookup
+    {
+        return $this->getHttpService()->findTransactionByApiId($transactionApiId);
     }
 
     /** @throws Exception */

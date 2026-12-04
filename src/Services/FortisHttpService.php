@@ -3,6 +3,7 @@
 namespace Hyrograsper\LunarFortis\Services;
 
 use Exception;
+use Hyrograsper\LunarFortis\Data\TransactionLookup;
 use Hyrograsper\LunarFortis\Exceptions\TerminalTimedOutException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -90,7 +91,7 @@ class FortisHttpService
             default => throw new InvalidArgumentException("Unsupported HTTP method: {$method}"),
         };
 
-        return $response->throw()->json();
+        return $response->throw()->json() ?? [];
     }
 
     public function createTransactionIntention(int $amount, string $action = 'sale'): array
@@ -324,6 +325,74 @@ class FortisHttpService
 
             throw new Exception("Failed to retrieve transaction: {$exception->getMessage()}");
         }
+    }
+
+    public function findTransactionByApiId(string $transactionApiId): TransactionLookup
+    {
+        if (trim($transactionApiId) === '') {
+            throw new InvalidArgumentException('A transaction_api_id is required to look up a transaction.');
+        }
+
+        try {
+            $response = $this->makeRequest('GET', '/v1/transactions', [], [
+                'filter' => ['transaction_api_id' => $transactionApiId],
+            ]);
+        } catch (RequestException|ConnectionException $exception) {
+            Log::warning('LunarFortis: Transaction lookup by transaction_api_id failed', [
+                'transaction_api_id' => $transactionApiId,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return TransactionLookup::failed($transactionApiId, $exception->getMessage());
+        }
+
+        return $this->transactionLookupFromList($transactionApiId, $response);
+    }
+
+    /** @param array<string, mixed> $response */
+    private function transactionLookupFromList(string $transactionApiId, array $response): TransactionLookup
+    {
+        $list = $response['list'] ?? null;
+
+        if (! is_array($list)) {
+            return TransactionLookup::failed($transactionApiId, 'Fortis returned an unexpected transaction list.');
+        }
+
+        if ($list === []) {
+            return TransactionLookup::notFound($transactionApiId);
+        }
+
+        if (count($list) > 1) {
+            return TransactionLookup::failed($transactionApiId, 'Fortis returned more than one transaction for this transaction_api_id.');
+        }
+
+        $transaction = reset($list);
+
+        if (! is_array($transaction)) {
+            return TransactionLookup::failed($transactionApiId, 'Fortis returned an unexpected transaction list.');
+        }
+
+        if (! $this->matchesTransactionApiId($transaction, $transactionApiId)) {
+            return TransactionLookup::failed($transactionApiId, 'Fortis returned a transaction with a different transaction_api_id.');
+        }
+
+        return TransactionLookup::found($transactionApiId, $transaction);
+    }
+
+    /**
+     * Fortis matches the filter without regard to case, so the comparison does too.
+     *
+     * @param  array<string, mixed>  $transaction
+     */
+    private function matchesTransactionApiId(array $transaction, string $transactionApiId): bool
+    {
+        $returned = $transaction['transaction_api_id'] ?? null;
+
+        if (! is_string($returned)) {
+            return false;
+        }
+
+        return strcasecmp($returned, $transactionApiId) === 0;
     }
 
     public function createTerminal(array $terminalData): array
