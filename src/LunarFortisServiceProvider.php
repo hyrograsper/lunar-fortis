@@ -8,6 +8,7 @@ use Hyrograsper\LunarFortis\Models\Terminal;
 use Hyrograsper\LunarFortis\Observers\TerminalObserver;
 use Hyrograsper\LunarFortis\PaymentTypes\FortisPaymentType;
 use Hyrograsper\LunarFortis\PaymentTypes\FortisTerminalPaymentType;
+use Hyrograsper\LunarFortis\Support\PostbackCredentials;
 use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 use Lunar\Base\PaymentManagerInterface;
@@ -58,24 +59,12 @@ class LunarFortisServiceProvider extends PackageServiceProvider
 
     private function registerPostbackRoute(): void
     {
-        if (! $this->postbackCredentialsConfigured()) {
+        if (! PostbackCredentials::present()) {
             return;
         }
 
         Route::post(config('lunar-fortis.postbacks.path', 'lunar-fortis/postbacks/transactions'), TransactionPostbackController::class)
             ->middleware(config('lunar-fortis.postbacks.middleware', []))
             ->name('lunar-fortis.postbacks.transactions');
-    }
-
-    private function postbackCredentialsConfigured(): bool
-    {
-        $username = config('services.fortis.postbackUsername');
-        $password = config('services.fortis.postbackPassword');
-
-        if (! is_string($username) || $username === '') {
-            return false;
-        }
-
-        return is_string($password) && $password !== '';
     }
 }

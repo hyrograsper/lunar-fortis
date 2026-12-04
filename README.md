@@ -611,7 +611,7 @@ $config['id']; // keep this to check or delete the config later
 
 Terminal charges only post for the product they ran on, so the config defaults to `terminalProductTransactionId`. Pass `['product_transaction_id' => ...]` as the fourth argument for another product. Fortis retries a delivery that gets a non-2xx reply (3 attempts, 5 minutes apart by default).
 
-Fortis has no endpoint to list configs. To check one, use `LunarFortis::getTransactionPostback($id)` (null when Fortis no longer has it); to remove one, `LunarFortis::deleteTransactionPostback($id)` (false when it was already gone).
+Fortis has no endpoint to list or read configs. `LunarFortis::getTransactionPostback($id)` returns a config by sending it an update with no changes (null when Fortis no longer has it), so it is still a write call on that account. To remove a config, use `LunarFortis::deleteTransactionPostback($id)` (false when it was already gone).
 
 **3. Listen for the event:**
 

@@ -6,6 +6,7 @@ use Exception;
 use Hyrograsper\LunarFortis\Data\TransactionPostback;
 use Hyrograsper\LunarFortis\Events\TransactionPostbackReceived;
 use Hyrograsper\LunarFortis\Services\FortisHttpService;
+use Hyrograsper\LunarFortis\Support\PostbackCredentials;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -45,7 +46,7 @@ class TransactionPostbackController
             return response('Transaction could not be verified', 503);
         }
 
-        if (! is_array($transaction) || ($transaction['id'] ?? null) !== $postback->transactionId) {
+        if (! $this->matchesPostback($transaction, $postback)) {
             Log::warning('LunarFortis: The re-read transaction did not match the postback', [
                 'transaction_id' => $postback->transactionId,
             ]);
@@ -58,23 +59,25 @@ class TransactionPostbackController
         return response('', 200);
     }
 
+    private function matchesPostback(mixed $transaction, TransactionPostback $postback): bool
+    {
+        if (! is_array($transaction)) {
+            return false;
+        }
+
+        return ($transaction['id'] ?? null) === $postback->transactionId;
+    }
+
     private function authorized(Request $request): bool
     {
-        $username = config('services.fortis.postbackUsername');
-        $password = config('services.fortis.postbackPassword');
-
-        if (! is_string($username) || $username === '') {
+        if (! PostbackCredentials::present()) {
             return false;
         }
 
-        if (! is_string($password) || $password === '') {
+        if (! hash_equals((string) PostbackCredentials::username(), (string) $request->getUser())) {
             return false;
         }
 
-        if (! hash_equals($username, (string) $request->getUser())) {
-            return false;
-        }
-
-        return hash_equals($password, (string) $request->getPassword());
+        return hash_equals((string) PostbackCredentials::password(), (string) $request->getPassword());
     }
 }

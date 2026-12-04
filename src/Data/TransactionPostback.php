@@ -46,12 +46,10 @@ final readonly class TransactionPostback
             return null;
         }
 
-        $transactionApiId = $data['transaction_api_id'] ?? null;
-
         return new self(
-            type: is_string($payload['type'] ?? null) ? strtoupper($payload['type']) : 'UNKNOWN',
+            type: strtoupper(self::nonEmptyString($payload['type'] ?? null) ?? 'unknown'),
             transactionId: $transactionId,
-            transactionApiId: is_string($transactionApiId) && $transactionApiId !== '' ? $transactionApiId : null,
+            transactionApiId: self::nonEmptyString($data['transaction_api_id'] ?? null),
             statusCode: self::integer($data['status_id'] ?? $data['status_code'] ?? null),
             transactionAmount: self::dollarsToCents($data['transaction_amount'] ?? null),
             authAmount: self::dollarsToCents($data['auth_amount'] ?? null),
@@ -77,6 +75,19 @@ final readonly class TransactionPostback
         }
 
         return $decoded;
+    }
+
+    private static function nonEmptyString(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        if ($value === '') {
+            return null;
+        }
+
+        return $value;
     }
 
     private static function integer(mixed $value): ?int
