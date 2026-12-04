@@ -2,6 +2,24 @@
 
 All notable changes to `lunar-fortis` will be documented in this file.
 
+## v2.4.3 - 2026-12-04
+
+### What's Changed
+
+**Bug Fixes 🐛**
+
+- When a card reader fails or the cardholder cancels, Fortis answers the async status check with HTTP 412 and the reason in the body (for example "Card Read Error, Please Try Again"). The package used to throw "Failed to check async status" on that, so callers saw a generic error and kept polling a status that never changes. Now:
+  - `checkAsyncStatus` returns the failure as a normal status, with `data.error` set to the Fortis message (several messages are joined with `; `). It is logged at info level.
+  - `processTerminalCreditCardAuth` ends with `success: false` and that message after one check, instead of throwing or timing out.
+  - `Terminal::checkAuthorizationStatus` returns `success: false` with the message.
+  
+- Only a 412 whose `detail.code` matches the requested status code and carries an error message is treated this way. Any other 412, and every other HTTP error, still throws as before.
+- A terminal-reported failure in `waitForTerminalTransaction` is now logged as a warning instead of an error.
+
+**Upgrade Notes 📝**
+
+- No changes are needed. Code that catches the old exception for these cases will now receive a failed status instead.
+
 ## v2.4.2 - 2026-11-26
 
 ### What's Changed
@@ -254,6 +272,7 @@ Added missing configuration keys:
 
 
 
+
 ```
 ##### **Environment Variables**
 
@@ -268,6 +287,7 @@ FORTIS_LOCATION_ID=your_fortis_location_id
 FORTIS_PRODUCT_TRANSACTION_ID=your_product_transaction_id                     # ✅ Added
 FORTIS_TERMINAL_PRODUCT_TRANSACTION_ID=your_terminal_product_transaction_id   # ✅ Added
 FORTIS_ENVIRONMENT=sandbox  # or 'production'
+
 
 
 
@@ -298,12 +318,14 @@ composer update hyrograsper/lunar-fortis
 
 
 
+
 ```
 Then add the missing environment variables to your `.env` file:
 
 ```env
 FORTIS_PRODUCT_TRANSACTION_ID=your_product_transaction_id
 FORTIS_TERMINAL_PRODUCT_TRANSACTION_ID=your_terminal_product_transaction_id
+
 
 
 
@@ -872,6 +894,7 @@ Co-Authored-By: Claude [noreply@anthropic.com](mailto:noreply@anthropic.com)
 FORTIS_HTTP_RETRY_STATUS_CODES="429,502,503,504"
 FORTIS_HTTP_RETRY_EXPONENTIAL=false
 FORTIS_HTTP_RETRY_MAX_DELAY=10000
+
 
 
 
