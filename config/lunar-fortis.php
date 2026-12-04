@@ -149,6 +149,26 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Transaction Postbacks
+    |--------------------------------------------------------------------------
+    | Fortis can POST to your app whenever a transaction is created or updated.
+    | The receiving route is only registered once FORTIS_POSTBACK_USERNAME and
+    | FORTIS_POSTBACK_PASSWORD are set (see config/services.php). Use the same
+    | credentials when you create the postback config at Fortis.
+    |
+    */
+    'postbacks' => [
+        'path' => env('LUNAR_FORTIS_POSTBACK_PATH', 'lunar-fortis/postbacks/transactions'),
+
+        /*
+         * Middleware for the receiving route. Keep it off the "web" group: Fortis
+         * sends no CSRF token or session cookie.
+         */
+        'middleware' => [],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Debug Logging
     |--------------------------------------------------------------------------
     | Turn debug logging on to view each step of the payment process.

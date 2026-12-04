@@ -2,11 +2,14 @@
 
 namespace Hyrograsper\LunarFortis;
 
+use Hyrograsper\LunarFortis\Http\Controllers\TransactionPostbackController;
 use Hyrograsper\LunarFortis\Livewire\PaymentForm;
 use Hyrograsper\LunarFortis\Models\Terminal;
 use Hyrograsper\LunarFortis\Observers\TerminalObserver;
 use Hyrograsper\LunarFortis\PaymentTypes\FortisPaymentType;
 use Hyrograsper\LunarFortis\PaymentTypes\FortisTerminalPaymentType;
+use Hyrograsper\LunarFortis\Support\PostbackCredentials;
+use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 use Lunar\Base\PaymentManagerInterface;
 use Lunar\Facades\Payments;
@@ -50,5 +53,18 @@ class LunarFortisServiceProvider extends PackageServiceProvider
         Livewire::component('lunar-fortis.payment-form', PaymentForm::class);
 
         Terminal::observe(TerminalObserver::class);
+
+        $this->registerPostbackRoute();
+    }
+
+    private function registerPostbackRoute(): void
+    {
+        if (! PostbackCredentials::present()) {
+            return;
+        }
+
+        Route::post(config('lunar-fortis.postbacks.path', 'lunar-fortis/postbacks/transactions'), TransactionPostbackController::class)
+            ->middleware(config('lunar-fortis.postbacks.middleware', []))
+            ->name('lunar-fortis.postbacks.transactions');
     }
 }

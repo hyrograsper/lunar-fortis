@@ -11,6 +11,14 @@ class TestCase extends Orchestra
 {
     public static $latestResponse;
 
+    /**
+     * Postback credentials for the next application boot. The postback route is
+     * registered at boot, so set this and call refreshApplication().
+     *
+     * @var array{username: string, password: string}|null
+     */
+    public static ?array $postbackCredentials = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -50,6 +58,8 @@ class TestCase extends Orchestra
             'locationId' => 'test-location-id',
             'productTransactionId' => 'test-product-id',
             'terminalProductTransactionId' => 'test-terminal-product-id',
+            'postbackUsername' => self::$postbackCredentials['username'] ?? null,
+            'postbackPassword' => self::$postbackCredentials['password'] ?? null,
         ]);
     }
 

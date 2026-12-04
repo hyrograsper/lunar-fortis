@@ -3,6 +3,7 @@
 namespace Hyrograsper\LunarFortis;
 
 use Exception;
+use Hyrograsper\LunarFortis\Data\TransactionLookup;
 use Hyrograsper\LunarFortis\Enums\StatusCode;
 use Hyrograsper\LunarFortis\Exceptions\TerminalTimedOutException;
 use Hyrograsper\LunarFortis\PaymentTypes\NormalizesIntegerFields;
@@ -116,6 +117,42 @@ class LunarFortis
         } catch (Exception $exception) {
             throw new Exception("Failed to retrieve transaction: {$exception->getMessage()}");
         }
+    }
+
+    /**
+     * Find a transaction by the transaction_api_id we sent with it. A NotFound
+     * result is not proof of no charge while a terminal may still be waiting.
+     */
+    public function findTransactionByApiId(string $transactionApiId): TransactionLookup
+    {
+        return $this->getHttpService()->findTransactionByApiId($transactionApiId);
+    }
+
+    /**
+     * @param  array<string, mixed>  $options
+     * @return array<string, mixed>
+     *
+     * @throws Exception
+     */
+    public function createTransactionPostback(string $url, string $username, string $password, array $options = []): array
+    {
+        return $this->getHttpService()->createTransactionPostback($url, $username, $password, $options);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     *
+     * @throws Exception
+     */
+    public function getTransactionPostback(string $postbackId): ?array
+    {
+        return $this->getHttpService()->getTransactionPostback($postbackId);
+    }
+
+    /** @throws Exception */
+    public function deleteTransactionPostback(string $postbackId): bool
+    {
+        return $this->getHttpService()->deleteTransactionPostback($postbackId);
     }
 
     /** @throws Exception */

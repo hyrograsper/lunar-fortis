@@ -229,6 +229,10 @@ FORTIS_PRODUCT_TRANSACTION_ID=your_product_transaction_id
 FORTIS_TERMINAL_PRODUCT_TRANSACTION_ID=your_terminal_product_transaction_id
 FORTIS_ENVIRONMENT=sandbox  # or 'production'
 
+# Optional: transaction postbacks (see "Transaction postbacks")
+FORTIS_POSTBACK_USERNAME=
+FORTIS_POSTBACK_PASSWORD=
+
 # Optional: HTTP Configuration (defaults shown)
 FORTIS_HTTP_TIMEOUT=30                      # Request timeout in seconds
 FORTIS_HTTP_RETRY_ATTEMPTS=3                # Number of retry attempts
@@ -552,6 +556,79 @@ if ($finalStatus['data']['progress'] >= 100) {
     ]);
 }
 ```
+
+### Looking up a transaction by `transaction_api_id`
+
+Send your own `transaction_api_id` with a charge (terminal charges accept it as an option), and you can find the charge later even when you never received its Fortis id:
+
+```php
+use Hyrograsper\LunarFortis\Facades\LunarFortis;
+
+$lookup = LunarFortis::findTransactionByApiId('pos-attempt-123');
+
+if ($lookup->wasFound()) {
+    $lookup->transaction;  // the Fortis transaction
+    $lookup->statusCode(); // e.g. 102 for a hold, 101 for a captured sale
+}
+
+$lookup->wasNotFound();  // Fortis had no transaction with that id
+$lookup->lookupFailed(); // Fortis could not be asked, or the answer was ambiguous ($lookup->error says why)
+```
+
+"Not found" only describes that moment. A terminal charge has no Fortis record while the reader is still waiting for the card (up to the terminal timeout), so do not treat "not found" as proof that nobody was charged. Anything the package cannot be sure of (an HTTP or connection error, more than one match, a different id in the reply) is reported as a failed lookup, never as "not found".
+
+### Transaction postbacks (opt-in)
+
+Fortis can POST to your app each time a transaction is created or updated, for example when a terminal hold appears after you stopped polling, or when a hold is voided or captured. The package receives the postback, re-reads the transaction from the API, and dispatches `Hyrograsper\LunarFortis\Events\TransactionPostbackReceived`. It never voids or captures anything itself.
+
+**1. Credentials.** Pick a username and a long random password for Fortis to send, and add them to `.env`:
+
+```env
+FORTIS_POSTBACK_USERNAME=fortis
+FORTIS_POSTBACK_PASSWORD=a-long-random-secret
+```
+
+and to the `fortis` block in `config/services.php`:
+
+```php
+'postbackUsername' => env('FORTIS_POSTBACK_USERNAME'),
+'postbackPassword' => env('FORTIS_POSTBACK_PASSWORD'),
+```
+
+The route `POST /lunar-fortis/postbacks/transactions` (named `lunar-fortis.postbacks.transactions`) is only registered once both are set. It needs no CSRF exemption: it is outside the `web` middleware group. Change the path with `LUNAR_FORTIS_POSTBACK_PATH`, or the middleware with `lunar-fortis.postbacks.middleware`.
+
+**2. Create one config per environment**, pointing at that environment's URL, e.g. in `php artisan tinker`:
+
+```php
+$config = LunarFortis::createTransactionPostback(
+    route('lunar-fortis.postbacks.transactions'),
+    config('services.fortis.postbackUsername'),
+    config('services.fortis.postbackPassword'),
+);
+
+$config['id']; // keep this to check or delete the config later
+```
+
+Terminal charges only post for the product they ran on, so the config defaults to `terminalProductTransactionId`. Pass `['product_transaction_id' => ...]` as the fourth argument for another product. Fortis retries a delivery that gets a non-2xx reply (3 attempts, 5 minutes apart by default).
+
+Fortis has no endpoint to list or read configs. `LunarFortis::getTransactionPostback($id)` returns a config by sending it an update with no changes (null when Fortis no longer has it), so it is still a write call on that account. To remove a config, use `LunarFortis::deleteTransactionPostback($id)` (false when it was already gone).
+
+**3. Listen for the event:**
+
+```php
+use Hyrograsper\LunarFortis\Events\TransactionPostbackReceived;
+
+Event::listen(function (TransactionPostbackReceived $event) {
+    $event->transactionApiId(); // the id you sent with the charge
+    $event->statusCode();       // current status, from the re-read transaction
+    $event->status();           // StatusCode case, or null for a status the package has no case for
+    $event->modifiedTs();
+    $event->transaction;        // the full re-read transaction
+    $event->postback;           // what the delivery itself said, amounts in cents
+});
+```
+
+The same change can be delivered more than once and out of order, so the event can fire repeatedly for one transaction. Because the transaction is re-read, every event carries the current state; use the transaction id and `modifiedTs()` to skip what you have already handled. If the transaction cannot be re-read, the package answers 503 and Fortis tries again later.
 
 ### Lunar Integration
 

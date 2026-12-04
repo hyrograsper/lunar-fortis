@@ -3,6 +3,7 @@
 namespace Hyrograsper\LunarFortis\Services;
 
 use Exception;
+use Hyrograsper\LunarFortis\Data\TransactionLookup;
 use Hyrograsper\LunarFortis\Exceptions\TerminalTimedOutException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -85,12 +86,12 @@ class FortisHttpService
             'GET' => $httpClient->get($url, $queryParams),
             'POST' => $httpClient->post($url, $data),
             'PUT' => $httpClient->put($url, $data === [] ? (object) [] : $data),
-            'PATCH' => $httpClient->patch($url, $data),
+            'PATCH' => $httpClient->patch($url, $data === [] ? (object) [] : $data),
             'DELETE' => $httpClient->delete($url),
             default => throw new InvalidArgumentException("Unsupported HTTP method: {$method}"),
         };
 
-        return $response->throw()->json();
+        return $response->throw()->json() ?? [];
     }
 
     public function createTransactionIntention(int $amount, string $action = 'sale'): array
@@ -324,6 +325,176 @@ class FortisHttpService
 
             throw new Exception("Failed to retrieve transaction: {$exception->getMessage()}");
         }
+    }
+
+    public function findTransactionByApiId(string $transactionApiId): TransactionLookup
+    {
+        if (trim($transactionApiId) === '') {
+            throw new InvalidArgumentException('A transaction_api_id is required to look up a transaction.');
+        }
+
+        try {
+            $response = $this->makeRequest('GET', '/v1/transactions', [], [
+                'filter' => ['transaction_api_id' => $transactionApiId],
+            ]);
+        } catch (RequestException|ConnectionException $exception) {
+            Log::warning('LunarFortis: Transaction lookup by transaction_api_id failed', [
+                'transaction_api_id' => $transactionApiId,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return TransactionLookup::failed($transactionApiId, $exception->getMessage());
+        }
+
+        return $this->transactionLookupFromList($transactionApiId, $response);
+    }
+
+    /** @param array<string, mixed> $response */
+    private function transactionLookupFromList(string $transactionApiId, array $response): TransactionLookup
+    {
+        $list = $response['list'] ?? null;
+
+        if (! is_array($list)) {
+            return TransactionLookup::failed($transactionApiId, 'Fortis returned an unexpected transaction list.');
+        }
+
+        if ($list === []) {
+            return TransactionLookup::notFound($transactionApiId);
+        }
+
+        if (count($list) > 1) {
+            return TransactionLookup::failed($transactionApiId, 'Fortis returned more than one transaction for this transaction_api_id.');
+        }
+
+        $transaction = reset($list);
+
+        if (! is_array($transaction)) {
+            return TransactionLookup::failed($transactionApiId, 'Fortis returned an unexpected transaction list.');
+        }
+
+        if (! $this->matchesTransactionApiId($transaction, $transactionApiId)) {
+            return TransactionLookup::failed($transactionApiId, 'Fortis returned a transaction with a different transaction_api_id.');
+        }
+
+        return TransactionLookup::found($transactionApiId, $transaction);
+    }
+
+    /**
+     * Fortis matches the filter without regard to case, so the comparison does too.
+     *
+     * @param  array<string, mixed>  $transaction
+     */
+    private function matchesTransactionApiId(array $transaction, string $transactionApiId): bool
+    {
+        $returned = $transaction['transaction_api_id'] ?? null;
+
+        if (! is_string($returned)) {
+            return false;
+        }
+
+        return strcasecmp($returned, $transactionApiId) === 0;
+    }
+
+    /**
+     * Create a transaction postback config. Terminal charges only post for the
+     * product they ran on, so this defaults to the terminal product id.
+     *
+     * @param  array<string, mixed>  $options  overrides for any config field
+     * @return array<string, mixed> the created config
+     *
+     * @throws Exception
+     */
+    public function createTransactionPostback(string $url, string $username, string $password, array $options = []): array
+    {
+        $data = array_merge([
+            'resource' => 'transaction',
+            'is_active' => true,
+            'on_create' => true,
+            'on_update' => true,
+            'on_delete' => false,
+            'location_id' => config('services.fortis.locationId'),
+            'product_transaction_id' => config('services.fortis.terminalProductTransactionId'),
+            'format' => 'api-default',
+            'number_of_attempts' => 3,
+            'attempt_interval' => 300,
+        ], $options, [
+            'url' => $url,
+            'basic_auth_username' => $username,
+            'basic_auth_password' => $password,
+        ]);
+
+        try {
+            return $this->makeRequest('POST', '/v1/webhooks/transaction', $data)['data'] ?? [];
+        } catch (RequestException $exception) {
+            Log::error('LunarFortis: Failed to create a transaction postback config', [
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw new Exception("Failed to create transaction postback config: {$exception->getMessage()}");
+        }
+    }
+
+    /**
+     * Fortis has no route to read a postback config, so this sends an update with
+     * no changes, which returns the config. Null when Fortis does not know the id.
+     *
+     * @return array<string, mixed>|null
+     *
+     * @throws Exception
+     */
+    public function getTransactionPostback(string $postbackId): ?array
+    {
+        $this->guardPostbackId($postbackId);
+
+        try {
+            return $this->makeRequest('PATCH', "/v1/webhooks/{$postbackId}/transaction")['data'] ?? null;
+        } catch (RequestException $exception) {
+            if ($exception->response->status() === 404) {
+                return null;
+            }
+
+            throw new Exception("Failed to read transaction postback config: {$exception->getMessage()}");
+        }
+    }
+
+    /**
+     * @return bool false when Fortis no longer had the config
+     *
+     * @throws Exception
+     */
+    public function deleteTransactionPostback(string $postbackId): bool
+    {
+        $this->guardPostbackId($postbackId);
+
+        try {
+            $this->makeRequest('DELETE', "/v1/webhooks/{$postbackId}");
+
+            return true;
+        } catch (RequestException $exception) {
+            if ($this->postbackWasMissing($exception)) {
+                return false;
+            }
+
+            throw new Exception("Failed to delete transaction postback config: {$exception->getMessage()}");
+        }
+    }
+
+    private function guardPostbackId(string $postbackId): void
+    {
+        if (preg_match('/^[A-Za-z0-9]{1,64}$/', $postbackId)) {
+            return;
+        }
+
+        throw new InvalidArgumentException('Invalid Fortis postback config id.');
+    }
+
+    private function postbackWasMissing(RequestException $exception): bool
+    {
+        if ($exception->response->status() === 404) {
+            return true;
+        }
+
+        return str_contains(strtolower($exception->response->body()), 'postbackconfig not found');
     }
 
     public function createTerminal(array $terminalData): array
