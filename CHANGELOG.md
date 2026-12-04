@@ -2,6 +2,39 @@
 
 All notable changes to `lunar-fortis` will be documented in this file.
 
+## v2.5.0 - 2026-12-04
+
+### What's Changed
+
+**New Features ✨**
+
+- **Look up a transaction by `transaction_api_id`.** `LunarFortis::findTransactionByApiId()` returns found, not found, or failed.
+  - Anything uncertain is reported as failed, never as not found: an HTTP or connection error, more than one match, a different id in the reply, or an unexpected body.
+  - "Not found" only describes that moment. A terminal charge has no Fortis record while the reader is still waiting, so it is not proof that nobody was charged.
+  
+- **Transaction postbacks (opt-in).** Fortis can POST to your app when a transaction is created or updated.
+  - The route `POST /lunar-fortis/postbacks/transactions` is registered only when `FORTIS_POSTBACK_USERNAME` and `FORTIS_POSTBACK_PASSWORD` are set. It checks basic auth and sits outside the `web` middleware group, so it needs no CSRF exemption.
+  - Each delivery is re-read from the API, then `TransactionPostbackReceived` is dispatched with the current transaction. A repeated or out-of-order delivery therefore still carries the newest state.
+  - If the re-read fails, the route answers 503 and Fortis retries. Card details from the delivery are never logged. The package never voids or captures on its own.
+  
+- **Postback config management:** `createTransactionPostback()` (defaults to the terminal product), `getTransactionPostback()` and `deleteTransactionPostback()`.
+
+**Bug Fixes 🐛**
+
+- An empty reply from Fortis (as on a postback delete) no longer throws a TypeError; it returns `[]`. Void, refund and capture still read success from the reply's status, so an empty reply is never taken as success.
+- A PATCH with no data now sends `{}`.
+
+**Upgrade Notes 📝**
+
+- Nothing changes until you set both postback credentials. To use postbacks, add these to the `fortis` block in your `config/services.php`:
+  ```php
+  'postbackUsername' => env('FORTIS_POSTBACK_USERNAME'),
+  'postbackPassword' => env('FORTIS_POSTBACK_PASSWORD'),
+  
+  ```
+  Then create one config per environment (see the README).
+- Fortis has no route to read a postback config, so `getTransactionPostback()` sends an update with no changes. It is still a write call on that account.
+
 ## v2.4.3 - 2026-12-04
 
 ### What's Changed
@@ -9,12 +42,15 @@ All notable changes to `lunar-fortis` will be documented in this file.
 **Bug Fixes 🐛**
 
 - When a card reader fails or the cardholder cancels, Fortis answers the async status check with HTTP 412 and the reason in the body (for example "Card Read Error, Please Try Again"). The package used to throw "Failed to check async status" on that, so callers saw a generic error and kept polling a status that never changes. Now:
+  
   - `checkAsyncStatus` returns the failure as a normal status, with `data.error` set to the Fortis message (several messages are joined with `; `). It is logged at info level.
   - `processTerminalCreditCardAuth` ends with `success: false` and that message after one check, instead of throwing or timing out.
   - `Terminal::checkAuthorizationStatus` returns `success: false` with the message.
   
 - Only a 412 whose `detail.code` matches the requested status code and carries an error message is treated this way. Any other 412, and every other HTTP error, still throws as before.
+  
 - A terminal-reported failure in `waitForTerminalTransaction` is now logged as a warning instead of an error.
+  
 
 **Upgrade Notes 📝**
 
@@ -273,6 +309,7 @@ Added missing configuration keys:
 
 
 
+
 ```
 ##### **Environment Variables**
 
@@ -287,6 +324,7 @@ FORTIS_LOCATION_ID=your_fortis_location_id
 FORTIS_PRODUCT_TRANSACTION_ID=your_product_transaction_id                     # ✅ Added
 FORTIS_TERMINAL_PRODUCT_TRANSACTION_ID=your_terminal_product_transaction_id   # ✅ Added
 FORTIS_ENVIRONMENT=sandbox  # or 'production'
+
 
 
 
@@ -319,12 +357,14 @@ composer update hyrograsper/lunar-fortis
 
 
 
+
 ```
 Then add the missing environment variables to your `.env` file:
 
 ```env
 FORTIS_PRODUCT_TRANSACTION_ID=your_product_transaction_id
 FORTIS_TERMINAL_PRODUCT_TRANSACTION_ID=your_terminal_product_transaction_id
+
 
 
 
@@ -894,6 +934,7 @@ Co-Authored-By: Claude [noreply@anthropic.com](mailto:noreply@anthropic.com)
 FORTIS_HTTP_RETRY_STATUS_CODES="429,502,503,504"
 FORTIS_HTTP_RETRY_EXPONENTIAL=false
 FORTIS_HTTP_RETRY_MAX_DELAY=10000
+
 
 
 
