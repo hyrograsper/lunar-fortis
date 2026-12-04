@@ -128,6 +128,33 @@ class LunarFortis
         return $this->getHttpService()->findTransactionByApiId($transactionApiId);
     }
 
+    /**
+     * @param  array<string, mixed>  $options
+     * @return array<string, mixed>
+     *
+     * @throws Exception
+     */
+    public function createTransactionPostback(string $url, string $username, string $password, array $options = []): array
+    {
+        return $this->getHttpService()->createTransactionPostback($url, $username, $password, $options);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     *
+     * @throws Exception
+     */
+    public function getTransactionPostback(string $postbackId): ?array
+    {
+        return $this->getHttpService()->getTransactionPostback($postbackId);
+    }
+
+    /** @throws Exception */
+    public function deleteTransactionPostback(string $postbackId): bool
+    {
+        return $this->getHttpService()->deleteTransactionPostback($postbackId);
+    }
+
     /** @throws Exception */
     public function createTerminal(array $terminalData): array
     {
