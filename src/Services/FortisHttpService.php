@@ -563,6 +563,17 @@ class FortisHttpService
 
             return $response;
         } catch (RequestException $exception) {
+            $terminalFailure = $this->terminalFailureStatus($exception, $statusCode);
+
+            if ($terminalFailure !== null) {
+                Log::info('LunarFortis: Terminal reported a failed transaction', [
+                    'status_code' => $statusCode,
+                    'error' => $terminalFailure['data']['error'],
+                ]);
+
+                return $terminalFailure;
+            }
+
             Log::error('LunarFortis: Failed to check async status', [
                 'status_code' => $statusCode,
                 'error' => $exception->getMessage(),
@@ -571,5 +582,62 @@ class FortisHttpService
 
             throw new Exception("Failed to check async status: {$exception->getMessage()}");
         }
+    }
+
+    /**
+     * Fortis answers the async status of a transaction that failed at the terminal
+     * (a card read error, a cardholder cancel) with HTTP 412 and the status under
+     * `detail`, its error as an object of message lists.
+     */
+    private function terminalFailureStatus(RequestException $exception, string $statusCode): ?array
+    {
+        if ($exception->response->status() !== 412) {
+            return null;
+        }
+
+        $detail = $exception->response->json('detail');
+
+        if (! is_array($detail)) {
+            return null;
+        }
+
+        if (($detail['code'] ?? null) !== $statusCode) {
+            return null;
+        }
+
+        $error = $this->terminalErrorMessage($detail['error'] ?? null);
+
+        if ($error === null) {
+            return null;
+        }
+
+        return [
+            'type' => 'AsyncStatus',
+            'data' => array_merge($detail, ['error' => $error]),
+        ];
+    }
+
+    private function terminalErrorMessage(mixed $error): ?string
+    {
+        $messages = [];
+        $errors = is_array($error) ? $error : [$error];
+
+        array_walk_recursive($errors, function (mixed $message) use (&$messages): void {
+            if (! is_string($message)) {
+                return;
+            }
+
+            if (trim($message) === '') {
+                return;
+            }
+
+            $messages[] = trim($message);
+        });
+
+        if ($messages === []) {
+            return null;
+        }
+
+        return implode('; ', array_unique($messages));
     }
 }
